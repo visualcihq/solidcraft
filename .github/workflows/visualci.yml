@@ -1,0 +1,47 @@
+name: VisualCI renders
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  renders:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          filter: blob:none
+
+      - uses: dtolnay/rust-toolchain@1.99.1
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build the CLI
+        run: cargo build --release --locked -p solidcraft-cli --bin solidcraft-cli
+
+      # The design corpus and the rib case, drawn as the app draws them (iso view, no grid).
+      - name: Render
+        run: |
+          set -euo pipefail
+          mkdir -p renders/corpus
+          shot() { target/release/solidcraft-cli snapshot "$@" --no-grid --no-axes --width 800 --height 500; }
+          for f in apps/solidcraft-cli/tests/corpus/*.solidcraft; do
+            shot --in "$f" --out "renders/corpus/$(basename "$f" .solidcraft).png" --view iso
+          done
+          for view in iso front; do
+            shot visualci/rib-tub.json --out "renders/rib-tub-$view.png" --view "$view"
+          done
+          ls -la renders renders/corpus
+
+      - uses: DocSpring/visualci-action@0f1174841dad4593384602c96107983cedc0ff13 # v1.0.18
+        if: ${{ !cancelled() }}
+        with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
+          upload: renders
